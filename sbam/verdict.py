@@ -7,6 +7,7 @@ from typing import Any
 from sbam.models import Verdict, VerdictResult
 from sbam.utils import compute_empirical_qv
 
+
 def _format_depth_threshold(min_depth: float) -> str:
     return f"{int(min_depth)}" if float(min_depth).is_integer() else f"{min_depth:g}"
 
