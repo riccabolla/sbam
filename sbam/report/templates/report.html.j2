@@ -117,13 +117,13 @@
         <div class="subtitle">Sample: <strong>{{ sample_name }}</strong> | Assembly: {{ assembly_name }} | Topology: <strong>{{ "Linear" if linear_mode else "Circular" }}</strong> | Generated: {{ date }}</div>
 
         <div class="executive-summary">
-            <h2>Result: {{ result }}</h2>
+            <h2>Verdict: {{ result }}</h2>
             <p>{{ result_msg }}</p>
-            {% if info_notes %}
-            <div class="notes-box">
-                <strong>Inspection Notes (Within Acceptance Thresholds):</strong>
+            {% if verdict_notes %}
+            <div class="notes-box" style="border-left-color: {{ result_color }};">
+                <strong>Verdict Notes:</strong>
                 <ul style="margin: 5px 0 0 0; padding-left: 20px;">
-                    {% for note in info_notes %}
+                    {% for note in verdict_notes %}
                     <li>{{ note }}</li>
                     {% endfor %}
                 </ul>

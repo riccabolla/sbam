@@ -10,16 +10,9 @@ SCHEMA_VERSION = 2
 
 
 class Verdict(str, Enum):
-    ACCEPT = "ACCEPT"
-    ACCEPT_WITH_NOTES = "ACCEPT (WITH NOTES)"
-    ACCEPT_WITH_CAUTION = "ACCEPT WITH CAUTION"
-    ACCEPT_WITH_CAUTION_LOW_DEPTH = "ACCEPT WITH CAUTION (LOW DEPTH <30x)"
-    REVIEW = "REVIEW"
-    REVIEW_SIZE_ANOMALY = "REVIEW (SIZE ANOMALY)"
-    FAIL = "FAIL"
-    FAIL_GROSS_BASE_DISCORDANCE = "FAIL (GROSS BASE DISCORDANCE)"
-    FAIL_INCOMPLETE = "FAIL (INCOMPLETE)"
-    INSUFFICIENT_COVERAGE = "INSUFFICIENT COVERAGE"
+    ACCEPT = "Accept"
+    REVIEW = "Review"
+    FAIL = "Fail"
 
 
 class CircularityStatus(str, Enum):
@@ -181,6 +174,7 @@ class VerdictResult(_DictMixin):
     verdict: str
     color: str
     message: str
+    verdict_notes: list[str]
     info_notes: list[str]
     review_triggers: list[str]
     completeness_status: str

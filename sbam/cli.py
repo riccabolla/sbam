@@ -31,6 +31,7 @@ from sbam.struct.mapping import AlignmentError, ReadAligner
 from sbam.struct.ori import BioVal
 from sbam.struct.struct import GenomeStructure
 from sbam.utils import json_serializable, load_assembly
+from sbam.verdict import normalize_verdict
 
 
 @contextmanager
@@ -329,6 +330,7 @@ def run_summarize(argv: list[str]) -> int:
     fieldnames = [
         "sample",
         "verdict",
+        "verdict_notes",
         "num_contigs",
         "total_length_bp",
         "completeness_pct",
@@ -454,10 +456,16 @@ def run_summarize(argv: list[str]) -> int:
             round((expl_bp / disc_bp * 100.0), 2) if disc_bp > 0 else 0.0,
         )
 
+        norm_verdict, norm_notes = normalize_verdict(
+            str(data.get("verdict", "UNKNOWN")),
+            data.get("verdict_notes"),
+        )
+
         rows.append(
             {
                 "sample": sample_name,
-                "verdict": data.get("verdict", "UNKNOWN"),
+                "verdict": norm_verdict,
+                "verdict_notes": "; ".join(norm_notes) if norm_notes else "-",
                 "num_contigs": len(junction),
                 "total_length_bp": total_length,
                 "completeness_pct": (
@@ -720,6 +728,7 @@ def main(argv: list[str] | None = None) -> int:
                     "linear_mode": args.linear,
                     "min_ori_length": args.min_ori_length,
                     "verdict": builder.last_verdict,
+                    "verdict_notes": builder.last_verdict_notes,
                     "expected_genome_size": args.genome_size,
                     "completeness_pct": builder.last_completeness_pct,
                     "junction_metrics": junction_metrics,
@@ -767,7 +776,8 @@ def main(argv: list[str] | None = None) -> int:
                     except OSError:
                         pass
 
-        sbam_logger.info("\n[DONE] HTML report: %s", report_file)
+        sbam_logger.info("\n[DONE] Verdict: %s", builder.last_verdict)
+        sbam_logger.info("[DONE] HTML report: %s", report_file)
         sbam_logger.info("[DONE] JSON metrics: %s", summary_json_path)
         if track_paths:
             sbam_logger.info("[DONE] Diagnostic tracks: %s", ", ".join(track_paths.values()))

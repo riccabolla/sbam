@@ -69,12 +69,12 @@ $$J = \frac{N_{\text{span}}}{N_{\text{span}} + N_{\text{broken}}}$$
 
 Contigs are assigned a status based on coverage, mode, and contig size:
 
-* **`NO_DATA`**: Average contig depth $< 5.0\times$ (triggers `INSUFFICIENT COVERAGE` if on the primary chromosome).
+* **`NO_DATA`**: Average contig depth $< 5.0\times$ (triggers `Fail` with `"Insufficient read depth (<5.0x)"` in `verdict_notes` if on the primary chromosome).
 * **`LINEAR`**: Assigned when `--linear` mode is enabled and average depth $\ge 5.0\times$.
 * **`PASS`** *(circular mode)*:
   * $J > 0.60$ for contigs $\ge 50\text{ kb}$
   * $J > 0.40$ for small plasmids $< 50\text{ kb}$
-* **`FAIL`** *(circular mode)*: $N_{\text{span}} = 0$ or $J$ falls below the size-adjusted threshold. Any secondary contig with `FAIL` status automatically downgrades an otherwise passing assembly to `REVIEW`.
+* **`FAIL`** *(circular mode)*: $N_{\text{span}} = 0$ or $J$ falls below the size-adjusted threshold. Any primary contig with `FAIL` status yields `Fail` (`"Broken circular junction"` in `verdict_notes`), while any secondary contig with `FAIL` status automatically downgrades an otherwise passing assembly to `Review` (with the count of failed secondary contigs in `verdict_notes`).
 
 ---
 

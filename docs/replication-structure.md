@@ -58,8 +58,8 @@ $$\text{Symmetry} = \left( \frac{d}{L / 2} \right) \times 180^\circ$$
 | Symmetry Range | Viability Status | Badge Color | Biological Interpretation |
 | :--- | :--- | :--- | :--- |
 | $165.0^\circ \le \text{Symmetry} \le 180.0^\circ$ | `ACCEPTABLE` | Green | Balanced replichores consistent with an intact, bidirectionally replicating chromosome. |
-| $150.0^\circ \le \text{Symmetry} < 165.0^\circ$ | `ATYPICAL` | Amber / Orange | Moderate replichore asymmetry (triggers `REVIEW`); may reflect recent large phage integration, natural rearrangements, or a minor inversion. |
-| $\text{Symmetry} < 150.0^\circ$ | `WARNING` | Red | Severe geometric distortion (triggers `REVIEW`); strongly indicative of a major misassembly, chimeric contig join, or large inversion across replichores. |
+| $150.0^\circ \le \text{Symmetry} < 165.0^\circ$ | `ATYPICAL` | Amber / Orange | Moderate replichore asymmetry (triggers `Review` with `"Atypical replication symmetry (...)"` in `verdict_notes`); may reflect recent large phage integration, natural rearrangements, or a minor inversion. |
+| $\text{Symmetry} < 150.0^\circ$ | `WARNING` | Red | Severe geometric distortion (triggers `Review` with `"Distorted replication symmetry (...)"` in `verdict_notes`); strongly indicative of a major misassembly, chimeric contig join, or large inversion across replichores. |
 
 ---
 
@@ -87,5 +87,5 @@ and assigns an informational **Rotation Status**:
 
 * **`ROTATED`** ($\text{Offset} \le 25.0\text{ kb}$): The GC-skew minimum sits directly at the $0\text{ bp}$ boundary.
 * **`NEAR_ORIC`** ($25.0\text{ kb} < \text{Offset} \le 200.0\text{ kb}$ and $\text{Offset}_{\text{deg}} \le 20.0^\circ$): *oriC* is located near $0\text{ bp}$ (typical when rotated to a neighboring `dnaA` start codon).
-* **`UNROTATED`** ($\text{Offset} > 200.0\text{ kb}$ or $\text{Offset}_{\text{deg}} > 20.0^\circ$): The chromosome was linearized far from *oriC*. `sbam` displays an informational notice recommending reorientation with `dnaapler` followed by re-verification.
+* **`UNROTATED`** ($\text{Offset} > 200.0\text{ kb}$ or $\text{Offset}_{\text{deg}} > 20.0^\circ$): The chromosome was linearized far from *oriC*. `sbam` attaches `"Unrotated chromosome"` to `verdict_notes` without downgrading an `Accept` verdict, and displays an informational notice recommending reorientation with `dnaapler` followed by re-verification.
 * **`LINEAR`** (`--linear` mode): Rotation to coordinate $0\text{ bp}$ is not applicable to naturally linear chromosomes; `oriC` offset records distance to the nearest contig end and `dnaapler` rotation notices are suppressed.

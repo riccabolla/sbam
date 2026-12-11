@@ -1,3 +1,5 @@
+import json
+
 import pysam
 import pytest
 
@@ -133,6 +135,9 @@ def test_cigar_eqx_and_m_and_supplementary_exclusion_and_tracks(tmp_path):
     assert rc == 0
     assert (outdir / "lin_sample_sbam_report.html").exists()
     assert (outdir / "lin_sample_sbam_metrics.json").exists()
+    metrics = json.loads((outdir / "lin_sample_sbam_metrics.json").read_text(encoding="utf-8"))
+    assert metrics["verdict"] in ("Accept", "Review", "Fail")
+    assert isinstance(metrics["verdict_notes"], list)
     assert (outdir / "lin_sample_masked_regions.bed").exists()
     assert (outdir / "lin_sample_consensus_errors.tsv").exists()
     assert (outdir / "lin_sample_consensus_errors.vcf").exists()

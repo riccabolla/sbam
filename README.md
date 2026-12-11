@@ -67,6 +67,14 @@ sbam -a /path/to/assembly.fasta --bam /path/to/alignment.sorted.bam -o /path/to/
 sbam summarize "results/*/*_sbam_metrics.json" -o cohort_summary.tsv
 ```
 
+## Verdict System & Outputs
+
+`sbam` emits exactly three clean title-case verdicts in `verdict` (`"Accept"`, `"Review"`, or `"Fail"`), with all specific explanations, caveats, and review/fail reasons recorded in `verdict_notes` (list of human-readable strings in `<prefix>_sbam_metrics.json`, rendered under **Verdict Notes** in `<prefix>_sbam_report.html`, and exported as a semicolon-joined `verdict_notes` column by `sbam summarize`):
+
+* **`Accept`**: Structurally intact assembly meeting circularity/linear, replication, masking, and (at $\ge 30\times$) base-level thresholds. Caveats such as `"Low read depth (<30x): base-level grading skipped"`, `"Unrotated chromosome"`, minor consensus error notes ($\le 5.0\text{ / Mb}$), or motif summaries appear in `verdict_notes`.
+* **`Review`**: Non-fatal anomalies requiring inspection (e.g., failed secondary circularity, `ATYPICAL`/`WARNING` replication symmetry, $> 5\%$ structural masking, $5\text{--}50$ consensus errors/Mb, $> 1,000\text{ bp}$ low-concordance excluded blocks, or genome-size anomalies).
+* **`Fail`**: Critical defects—`"Broken circular junction"`, `"Gross base discordance (>50 errors/Mb)"`, `"Incomplete assembly (<90% of expected genome size)"`, or `"Insufficient read depth (<5.0x)"`—listed directly in `verdict_notes`.
+
 ## Parameters
 
 ```text

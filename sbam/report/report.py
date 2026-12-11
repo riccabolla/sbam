@@ -29,6 +29,7 @@ class DashboardBuilder:
         self.sample_name = sample_name or self.assembly_name
         self.offline = offline
         self.last_verdict = "UNKNOWN"
+        self.last_verdict_notes: list[str] = []
         self.last_completeness_pct: float | None = None
 
     def generate_report(
@@ -82,6 +83,7 @@ class DashboardBuilder:
         )
 
         self.last_verdict = verdict_res.verdict
+        self.last_verdict_notes = list(verdict_res.verdict_notes)
         self.last_completeness_pct = verdict_res.completeness_pct
 
         snp_rate = getattr(fidelity, "snp_rate", 0.0) if fidelity is not None else 0.0
@@ -120,6 +122,7 @@ class DashboardBuilder:
             result=verdict_res.verdict,
             result_color=verdict_res.color,
             result_msg=verdict_res.message,
+            verdict_notes=verdict_res.verdict_notes,
             info_notes=verdict_res.info_notes,
             num_contigs=len(junction_metrics) if junction_metrics else 0,
             contig_summaries=verdict_res.contig_summaries,

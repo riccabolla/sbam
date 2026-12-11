@@ -59,7 +59,8 @@ def test_summarize_respects_sample_name_and_exact_counts(tmp_path):
         "schema_version": 2,
         "sample_name": "iso_01",
         "assembly": "assembly.fasta",
-        "verdict": "ACCEPT",
+        "verdict": "Accept",
+        "verdict_notes": ["Unrotated chromosome"],
         "completeness_pct": 100.0,
         "junction_metrics": {
             "chr1": {"length": 1_000_000, "avg_depth": 50.0, "spanning_score": 0.99, "status": "PASS"}
@@ -98,6 +99,8 @@ def test_summarize_respects_sample_name_and_exact_counts(tmp_path):
 
     payload2 = json.loads(json.dumps(payload_base))
     payload2["sample_name"] = "iso_02"
+    payload2["verdict"] = "ACCEPT WITH CAUTION (LOW DEPTH <30x)"
+    payload2.pop("verdict_notes", None)
     j2.write_text(json.dumps(payload2), encoding="utf-8")
 
     out_tsv = tmp_path / "cohort.tsv"
@@ -108,10 +111,16 @@ def test_summarize_respects_sample_name_and_exact_counts(tmp_path):
     assert len(lines) == 3
     header = lines[0].split("\t")
     row1 = lines[1].split("\t")
+    row2 = lines[2].split("\t")
     row_dict = dict(zip(header, row1))
+    row2_dict = dict(zip(header, row2))
     assert row_dict["sample"] == "iso_01"
+    assert row_dict["verdict"] == "Accept"
+    assert row_dict["verdict_notes"] == "Unrotated chromosome"
     assert row_dict["consensus_error_bases_bp"] == "2"
     assert row_dict["low_concordance_blocks_count"] == "1"
+    assert row2_dict["verdict"] == "Accept"
+    assert "Low read depth (<30x): base-level grading skipped" in row2_dict["verdict_notes"]
 
     motifs_tsv = tmp_path / "cohort_recurrent_motifs.tsv"
     assert motifs_tsv.exists()

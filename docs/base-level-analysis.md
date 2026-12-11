@@ -67,7 +67,7 @@ Contiguous structural blocks ($\ge 20\text{ bp}$) are assigned a category (`HIGH
 * **`Relative Depth Dip (...x of median; Structural Heterogeneity / Prophage / Mappability)`**: Mean depth is between $10.0\times$ and $D_{\text{med}} / V$.
 * **`Contiguous Low Concordance (Unpolished Block / Structural Variant)`**: Normal depth, but contiguous low read agreement.
 
-All `< 90.0%` concordance blocks (`low_concordance_blocks`) are retained without truncation in the verdict engine, JSON metrics, and `sbam summarize`—alongside the top 50 longest remaining regions in the HTML report and **all** $\ge 20\text{ bp}$ intervals across all contigs in `<prefix>_masked_regions.bed`. If total `< 90%` excluded blocks exceed $1,000\text{ bp}$ (or $\ge 2$ blocks) or total masked bases exceed $5.0\%$ on either the primary chromosome or any secondary contig, the assembly is flagged for `REVIEW`.
+All `< 90.0%` concordance blocks (`low_concordance_blocks`) are retained without truncation in the verdict engine, JSON metrics, and `sbam summarize`—alongside the top 50 longest remaining regions in the HTML report and **all** $\ge 20\text{ bp}$ intervals across all contigs in `<prefix>_masked_regions.bed`. If total `< 90%` excluded blocks exceed $1,000\text{ bp}$ (or $\ge 2$ blocks) or total masked bases exceed $5.0\%$ on either the primary chromosome or any secondary contig, the assembly is flagged for `Review` (with the specific trigger in `verdict_notes`).
 
 ---
 
@@ -87,7 +87,7 @@ Across all unmasked evaluated bases ($E_{\text{eval}}$), discordant sites ($\tex
 
 ### Low-Depth Guard ($< 30\times$)
 
-At sequencing depths below $30\times$, binomial sampling variance increases the chance of random $< 50\%$ fluctuations. When primary contig depth is between $5\times$ and $30\times$, `sbam` caps an otherwise passing verdict at `ACCEPT WITH CAUTION (LOW DEPTH <30x)` and notes that coverage is insufficient for high-confidence base-level grading (while still escalating to `REVIEW` or `REVIEW (SIZE ANOMALY)` if secondary contigs fail, masking exceeds $5\%$, or genome size is anomalous).
+At sequencing depths below $30\times$, binomial sampling variance increases the chance of random $< 50\%$ fluctuations. When primary contig depth is between $5\times$ and $30\times$, `sbam` skips base-level grading, retains `Accept` on an otherwise intact assembly, and appends `"Low read depth (<30x): base-level grading skipped"` to `verdict_notes` (while still escalating to `Review` or `Fail` if secondary contigs fail, masking exceeds $5\%$, replication symmetry is anomalous, or genome size fails/warns).
 
 ---
 

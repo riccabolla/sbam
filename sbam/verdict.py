@@ -7,12 +7,50 @@ from typing import Any
 from sbam.models import Verdict, VerdictResult
 from sbam.utils import compute_empirical_qv
 
-_ESCALATABLE_ACCEPT = {
-    Verdict.ACCEPT.value,
-    Verdict.ACCEPT_WITH_NOTES.value,
-    Verdict.ACCEPT_WITH_CAUTION.value,
-    Verdict.ACCEPT_WITH_CAUTION_LOW_DEPTH.value,
-}
+def _format_depth_threshold(min_depth: float) -> str:
+    return f"{int(min_depth)}" if float(min_depth).is_integer() else f"{min_depth:g}"
+
+
+def normalize_verdict(
+    raw_verdict: str,
+    raw_notes: list[str] | None = None,
+    min_depth: float = 30.0,
+) -> tuple[str, list[str]]:
+    """Map legacy or title-case verdict strings to ('Accept' | 'Review' | 'Fail', notes)."""
+    notes = [str(n) for n in raw_notes] if raw_notes else []
+    cleaned = (raw_verdict or "").strip()
+    upper = cleaned.upper()
+    min_depth_str = _format_depth_threshold(min_depth)
+
+    if upper in ("ACCEPT", "ACCEPT (WITH NOTES)", "ACCEPT WITH NOTES", "ACCEPT WITH CAUTION"):
+        return Verdict.ACCEPT.value, notes
+    if upper.startswith("ACCEPT WITH CAUTION (LOW DEPTH"):
+        if not notes:
+            notes.append(f"Low read depth (<{min_depth_str}x): base-level grading skipped")
+        return Verdict.ACCEPT.value, notes
+    if upper == "REVIEW":
+        return Verdict.REVIEW.value, notes
+    if upper == "REVIEW (SIZE ANOMALY)":
+        if not notes:
+            notes.append("Assembly size anomaly")
+        return Verdict.REVIEW.value, notes
+    if upper == "FAIL":
+        if not notes:
+            notes.append("Broken circular junction")
+        return Verdict.FAIL.value, notes
+    if upper == "FAIL (GROSS BASE DISCORDANCE)":
+        if not notes:
+            notes.append("Gross base discordance (>50 errors/Mb)")
+        return Verdict.FAIL.value, notes
+    if upper == "FAIL (INCOMPLETE)":
+        if not notes:
+            notes.append("Incomplete assembly (<90% of expected genome size)")
+        return Verdict.FAIL.value, notes
+    if upper == "INSUFFICIENT COVERAGE":
+        if not notes:
+            notes.append("Insufficient read depth (<5.0x)")
+        return Verdict.FAIL.value, notes
+    return cleaned, notes
 
 
 def evaluate_verdict(
@@ -34,6 +72,7 @@ def evaluate_verdict(
     explained_discordant_pct: float | None = None,
     min_concordance: float = 0.85,
     min_ori_length: int = 500000,
+    min_depth: float = 30.0,
     contig_base_metrics: dict[str, dict[str, Any]] | None = None,
     fidelity: Any = None,
 ) -> VerdictResult:
@@ -165,9 +204,19 @@ def evaluate_verdict(
         primary_rotation = physics_metrics[primary_contig_id].get("rotation_status", "ROTATED")
 
     motif_count = len(motif_results)
-    depth_sufficient_for_base_qc = primary_depth >= 30.0
+    depth_sufficient_for_base_qc = primary_depth >= min_depth
+    min_depth_str = _format_depth_threshold(min_depth)
     failed_contigs_count = (
         sum(1 for m in junction_metrics.values() if m["status"] == "FAIL")
+        if junction_metrics
+        else 0
+    )
+    secondary_failed_count = (
+        sum(
+            1
+            for cid, m in junction_metrics.items()
+            if cid != primary_contig_id and m["status"] == "FAIL"
+        )
         if junction_metrics
         else 0
     )
@@ -286,65 +335,45 @@ def evaluate_verdict(
                 }
             )
 
+    fail_reasons: list[str] = []
     info_notes: list[str] = []
     review_triggers: list[str] = []
     min_ori_kb = max(1, min_ori_length // 1000)
 
     if j_status == "NO_DATA":
-        result = Verdict.INSUFFICIENT_COVERAGE.value
-        result_color = "#7f8c8d"
-        result_msg = (
-            "Average read depth on the primary contig is below 5x. "
-            "Cannot reliably evaluate junction spanning or base-level concordance."
-        )
-    elif j_status == "FAIL":
+        fail_reasons.append("Insufficient read depth (<5.0x)")
         result = Verdict.FAIL.value
         result_color = "#c0392b"
         result_msg = (
-            "Primary contig fails junction spanning thresholds. High probability of misassembly, "
-            "incomplete circularization, or unresolved terminal repeats."
+            "Average read depth on the primary contig is below 5.0x. "
+            "Cannot reliably evaluate junction spanning or base-level concordance."
         )
-    elif depth_sufficient_for_base_qc and consensus_errors_per_mb > 50.0:
-        result = Verdict.FAIL_GROSS_BASE_DISCORDANCE.value
-        result_color = "#c0392b"
-        result_msg = (
-            f"Primary chromosome exhibits a gross majority consensus error rate of "
-            f"{consensus_errors_per_mb:.1f}/Mb ({consensus_error_bases} sites <50% support; QV ≈ {qv_display})."
-        )
+        verdict_notes = list(fail_reasons)
     else:
-        if p_status == "ACCEPTABLE":
-            result = Verdict.ACCEPT.value
-            result_color = "#27ae60"
-            result_msg = (
-                f"Strong evidence of structural continuity and bidirectional replication architecture "
-                f"(empirical read-concordance QV ≈ {qv_display}, {consensus_errors_per_mb:.2f} consensus err/Mb)."
-            )
-        elif p_status in ("ATYPICAL", "WARNING"):
-            result = Verdict.REVIEW.value
-            result_color = "#f39c12"
-            result_msg = (
-                "Primary junction is intact, but replication symmetry deviates from standard "
-                "bidirectional geometry."
-            )
-        else:
-            result = Verdict.ACCEPT_WITH_CAUTION.value
-            result_color = "#f39c12"
-            result_msg = (
-                f"Primary contig is structurally intact, but smaller than the {min_ori_kb} kb threshold "
-                "for chromosomal replication analysis."
+        if j_status == "FAIL":
+            fail_reasons.append("Broken circular junction")
+        if depth_sufficient_for_base_qc and consensus_errors_per_mb > 50.0:
+            fail_reasons.append("Gross base discordance (>50 errors/Mb)")
+        if has_genome_size and completeness_status == "FAIL":
+            fail_reasons.append("Incomplete assembly (<90% of expected genome size)")
+
+        if p_status == "ATYPICAL":
+            review_triggers.append(f"Atypical replication symmetry ({primary_symmetry})")
+        elif p_status == "WARNING":
+            review_triggers.append(f"Distorted replication symmetry ({primary_symmetry})")
+        elif p_status != "ACCEPTABLE":
+            info_notes.append(
+                f"Primary contig <{min_ori_kb} kb: chromosomal replication analysis skipped"
             )
 
         if not depth_sufficient_for_base_qc:
-            if result == Verdict.ACCEPT.value:
-                result = Verdict.ACCEPT_WITH_CAUTION_LOW_DEPTH.value
-                result_color = "#f39c12"
             info_notes.append(
-                f"Primary depth ({primary_depth:.1f}x) is below 30x; insufficient depth for high-confidence base-level grading."
+                f"Low read depth (<{min_depth_str}x): base-level grading skipped"
             )
 
-        if failed_contigs_count > 0:
+        if secondary_failed_count > 0:
             review_triggers.append(
-                f"{failed_contigs_count} secondary contig(s) failed circularity"
+                f"{secondary_failed_count} secondary contig(s) failed circularity"
             )
         if masked_pct > 5.0:
             review_triggers.append(
@@ -352,15 +381,15 @@ def evaluate_verdict(
             )
 
         if depth_sufficient_for_base_qc:
-            if consensus_errors_per_mb > 5.0:
+            if 5.0 < consensus_errors_per_mb <= 50.0:
                 review_triggers.append(
-                    f"consensus error rate is {consensus_errors_per_mb:.2f}/Mb "
+                    f"Consensus error rate is {consensus_errors_per_mb:.2f}/Mb "
                     f"({consensus_error_bases} sites <50% support, QV ≈ {qv_display}; threshold <=5.0/Mb)"
                 )
-            elif consensus_error_bases > 0:
+            elif 0 < consensus_error_bases and consensus_errors_per_mb <= 5.0:
                 info_notes.append(
                     f"{consensus_error_bases} site(s) with <50% read support "
-                    f"({consensus_errors_per_mb:.2f}/Mb, empirical QV ≈ {qv_display}) — within <=5.0/Mb acceptance threshold."
+                    f"({consensus_errors_per_mb:.2f}/Mb, empirical QV ≈ {qv_display}) — within <=5.0/Mb acceptance threshold"
                 )
 
             if low_concord_total_bp > 1000 or low_concord_block_count >= 2:
@@ -370,28 +399,28 @@ def evaluate_verdict(
                 )
                 review_triggers.append(
                     f"{low_concord_block_count} excluded block(s) with <90% concordance totaling {low_concord_total_bp} bp "
-                    f"(worst: {worst_blk['start']}–{worst_blk['end']} at {worst_blk['mean_concordance']}%)"
+                    f"(worst: {worst_blk.get('start', 0)}–{worst_blk.get('end', 0)} at {worst_blk.get('mean_concordance', 0.0)}%)"
                 )
             elif low_concord_block_count == 1:
                 blk = low_concord_blocks[0]
                 info_notes.append(
-                    f"1 contiguous excluded block ({blk['length']} bp at {blk['start']}–{blk['end']}) has "
-                    f"{blk['mean_concordance']}% mean concordance ({blk['mean_depth']}x depth) — inspect in IGV for local repeat/variant."
+                    f"1 contiguous excluded block ({blk.get('length', 0)} bp at {blk.get('start', 0)}–{blk.get('end', 0)}) has "
+                    f"{blk.get('mean_concordance', 0.0)}% mean concordance ({blk.get('mean_depth', 0.0)}x depth) — inspect in IGV for local repeat/variant"
                 )
 
             if secondary_high_err_contigs:
                 review_triggers.append(
-                    "elevated consensus errors (>5/Mb) on plasmid/secondary "
+                    "Elevated consensus errors (>5/Mb) on plasmid/secondary "
                     + ", ".join(secondary_high_err_contigs)
                 )
             if secondary_high_mask_contigs:
                 review_triggers.append(
-                    "high structural masking (>5%) on secondary "
+                    "High structural masking (>5%) on secondary "
                     + ", ".join(secondary_high_mask_contigs)
                 )
             if secondary_low_concord_contigs:
                 review_triggers.append(
-                    "low-concordance excluded block(s) on secondary "
+                    "Low-concordance excluded block(s) on secondary "
                     + ", ".join(secondary_low_concord_contigs)
                 )
 
@@ -407,44 +436,73 @@ def evaluate_verdict(
             info_notes.append(
                 f"{motif_count} motif family(ies) show {motif_desc} "
                 f"(explaining {explained_discordant_bases}/{discordant_bases} [{explained_discordant_pct:.1f}%] "
-                f"of sites <{min_concordance*100:.0f}% support)."
+                f"of sites <{min_concordance*100:.0f}% support)"
             )
 
         if primary_rotation == "UNROTATED":
-            info_notes.append(
-                "Primary chromosome oriC is >200 kb from coordinate 0 bp (consider reorienting with dnaapler if required)."
-            )
+            info_notes.append("Unrotated chromosome")
 
-        if review_triggers:
-            if result in _ESCALATABLE_ACCEPT:
-                result = Verdict.REVIEW.value
-                result_color = "#f39c12"
-            result_msg += " REVIEW FLAGGED: " + "; ".join(review_triggers) + "."
-        elif result == Verdict.ACCEPT.value and (
-            consensus_error_bases > 0 or low_concord_block_count > 0
-        ):
-            result = Verdict.ACCEPT_WITH_NOTES.value
-
-    if has_genome_size and j_status != "NO_DATA":
-        if completeness_status == "FAIL":
-            result = Verdict.FAIL_INCOMPLETE.value
-            result_color = "#c0392b"
-            result_msg += (
-                f" Assembly is critically incomplete ({completeness_pct:.1f}% of expected size)."
-            )
-        elif completeness_status == "WARNING":
-            if result in _ESCALATABLE_ACCEPT:
-                result = Verdict.REVIEW_SIZE_ANOMALY.value
-                result_color = "#f39c12"
+        if has_genome_size and completeness_status == "WARNING":
             if primary_pct < 85.0 and 90.0 <= completeness_pct <= 110.0:
-                result_msg += f" WARNING: Primary contig is only {primary_pct:.1f}% of expected genome size."
+                review_triggers.append(
+                    f"Fragmented primary chromosome ({primary_pct:.1f}% of expected genome size; <85% threshold)"
+                )
             else:
-                result_msg += f" WARNING: Total assembly size is {completeness_pct:.1f}% of expected genome size."
+                review_triggers.append(
+                    f"Assembly size anomaly ({completeness_pct:.1f}% of expected genome size; >110% threshold)"
+                )
+
+        if fail_reasons:
+            result = Verdict.FAIL.value
+            result_color = "#c0392b"
+            verdict_notes = fail_reasons + review_triggers
+            fail_msgs: list[str] = []
+            if j_status == "FAIL":
+                fail_msgs.append(
+                    "Primary contig fails junction spanning thresholds. High probability of misassembly, "
+                    "incomplete circularization, or unresolved terminal repeats."
+                )
+            if depth_sufficient_for_base_qc and consensus_errors_per_mb > 50.0:
+                fail_msgs.append(
+                    f"Primary chromosome exhibits a gross majority consensus error rate of "
+                    f"{consensus_errors_per_mb:.1f}/Mb ({consensus_error_bases} sites <50% support; QV ≈ {qv_display})."
+                )
+            if has_genome_size and completeness_status == "FAIL":
+                fail_msgs.append(
+                    f"Assembly is critically incomplete ({completeness_pct:.1f}% of expected size)."
+                )
+            result_msg = " ".join(fail_msgs)
+        elif review_triggers:
+            result = Verdict.REVIEW.value
+            result_color = "#f39c12"
+            verdict_notes = review_triggers + info_notes
+            if p_status in ("ATYPICAL", "WARNING") and len(review_triggers) == 1:
+                result_msg = (
+                    "Primary junction is intact, but replication symmetry deviates from standard "
+                    "bidirectional geometry."
+                )
+            else:
+                result_msg = "Assembly requires manual review: " + "; ".join(review_triggers) + "."
+        else:
+            result = Verdict.ACCEPT.value
+            result_color = "#27ae60"
+            verdict_notes = list(info_notes)
+            if p_status == "ACCEPTABLE":
+                result_msg = (
+                    f"Strong evidence of structural continuity and bidirectional replication architecture "
+                    f"(empirical read-concordance QV ≈ {qv_display}, {consensus_errors_per_mb:.2f} consensus err/Mb)."
+                )
+            else:
+                result_msg = (
+                    f"Primary contig is structurally intact, but smaller than the {min_ori_kb} kb threshold "
+                    "for chromosomal replication analysis."
+                )
 
     return VerdictResult(
         verdict=result,
         color=result_color,
         message=result_msg,
+        verdict_notes=verdict_notes,
         info_notes=info_notes,
         review_triggers=review_triggers,
         completeness_status=completeness_status,
